@@ -3,6 +3,43 @@
 All notable changes to shalias are recorded here.
 This project follows [semantic versioning](https://semver.org/).
 
+## [4.1.0] - 2026-12-20
+
+Aliases now work on a fresh machine, in every Windows shell, without
+`shalias install` and a restart going wrong first.
+
+### Fixed
+- After a pip install, `shalias install` never put `~/.shalias/bin` on PATH,
+  so on a fresh machine (Windows, macOS or Linux) no alias would run.
+- Aliases now run from Git Bash and WSL on Windows. Only a `.bat` was written,
+  and those shells won't run `name.bat` when you type `name`. Each alias now
+  also gets a small extension-less launcher that hands off to the `.bat`. Run
+  `shalias doctor --fix` once to add it to the aliases you already have.
+- A damaged `config.json` no longer gets replaced by an empty one on the next
+  save. shalias restores the newest good backup and keeps the damaged file as
+  `config.broken_<date>.json`, or stops if there's no backup.
+- Paths and env values containing `%`, `&`, `$`, quotes or spaces no longer
+  break the launcher.
+- Adding a folder makes an `open` alias instead of trying to run the folder
+  with Python.
+- zsh users with no `~/.zshrc` yet (the default on a new Mac) get the PATH
+  entry. fish gets `fish_add_path` instead of bash syntax.
+
+### Changed
+- `shalias add` puts `~/.shalias/bin` on PATH itself if it isn't there, so
+  `shalias install` is optional. The PATH hint covers cmd as well as PowerShell.
+- `doctor --fix` rebuilds missing launchers (it said it would, but only removed
+  dead entries), turns "run" aliases that point at a folder into "open" ones,
+  and lists dead aliases and asks before removing them. `--yes` skips the
+  question for scripts.
+- The old `use_count` / `last_used` fields from 3.x are dropped from the
+  config. Nothing has updated them since 4.0.
+
+### Internal
+- New end-to-end CI job: on Windows, Ubuntu and macOS it adds aliases with the
+  real CLI and runs them by name from fresh cmd, PowerShell, Git Bash, bash and
+  zsh shells.
+
 ## [4.0.0] - 2026-07-29
 
 A consolidation release. Everything 3.0 could do, 4.0 still does - but

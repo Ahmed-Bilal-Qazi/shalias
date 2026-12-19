@@ -31,14 +31,16 @@ pip install shalias
 shalias install
 ```
 
-`pip install` puts the `shalias` command on your PATH. `shalias install` is the one-time step that creates `~/.shalias/bin` and adds *that* to your PATH, which is where your aliases will live.
+`pip install` puts the `shalias` command on your PATH. Your aliases live somewhere else, in `~/.shalias/bin`, and `shalias install` adds that folder to your PATH. (If you skip it, your first `shalias add` does it for you.) Then open a new terminal once, and every alias after that works straight away.
 
-If you use [pipx](https://pipx.pypa.io):
+On Linux and macOS, [pipx](https://pipx.pypa.io) is the better route. Plain `pip install` often lands `shalias` in `~/.local/bin`, which isn't always on PATH:
 
 ```
 pipx install shalias
 shalias install
 ```
+
+On Windows your aliases work in cmd, PowerShell, Git Bash, and WSL.
 
 Upgrading later is just `shalias update` — it hands off to whichever one installed you.
 
@@ -97,7 +99,7 @@ Thirteen of them. `shalias <command> --help` has the details on any one.
 | Command | What it does |
 | --- | --- |
 | `install` | One-time setup on this machine |
-| `doctor` | Find broken aliases; `--fix` clears them out |
+| `doctor` | Find broken aliases; `--fix` repairs launchers and asks before removing dead ones |
 | `update` | Update shalias itself |
 | `uninstall` | Remove shalias and every launcher |
 
@@ -176,7 +178,8 @@ shalias completion zsh >> ~/.zshrc
 ```
 shalias add app.py
         |
-Creates ~/.shalias/bin/app.bat   (or ~/.shalias/bin/app on macOS and Linux)
+Creates ~/.shalias/bin/app.bat   (plus ~/.shalias/bin/app for Git Bash and WSL)
+        or ~/.shalias/bin/app       on macOS and Linux
         |
 That directory is on your PATH
         |
@@ -198,7 +201,7 @@ Each launcher is a two-line batch or shell script that calls your file. Nothing 
 
 **"'myalias' is not recognized" right after adding it**
 
-Run `shalias doctor`. If the PATH entry is written but your current terminal hasn't picked it up, it prints the one line that fixes the shell you're in. A new terminal also works.
+Your terminal was opened before shalias added itself to PATH. Open a new one. Or run `shalias doctor`: it puts the folder on PATH if it was never added, and prints the line that fixes the terminal you're in, for PowerShell and for cmd.
 
 **The script runs but can't find its own files**
 
@@ -212,7 +215,7 @@ shalias edit myalias --cwd script
 
 ```
 shalias doctor          # find what moved
-shalias doctor --fix    # drop entries whose files are gone
+shalias doctor --fix    # rebuild launchers; asks before dropping entries whose files are gone
 shalias edit myalias --script /new/path/to/script.py
 ```
 
@@ -221,6 +224,10 @@ shalias edit myalias --script /new/path/to/script.py
 ```
 shalias edit myalias --interpreter python3.11
 ```
+
+**config.json got damaged**
+
+shalias restores the newest good copy from `~/.shalias/backups/` and keeps the damaged file next to it as `config.broken_<date>.json`. If there's no backup, it stops and doesn't touch anything.
 
 ---
 
