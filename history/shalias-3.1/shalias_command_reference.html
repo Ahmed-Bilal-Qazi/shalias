@@ -1,0 +1,205 @@
+
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; }
+.wrap { padding: 16px 0; font-size: 13px; color: var(--color-text-primary); }
+.cmd { margin-bottom: 6px; border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); overflow: hidden; }
+.cmd-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; user-select: none; background: var(--color-background-secondary); }
+.cmd-head:hover { background: var(--color-background-tertiary); }
+.name { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--color-text-primary); min-width: 110px; }
+.desc { color: var(--color-text-secondary); font-size: 12px; flex: 1; }
+.chevron { color: var(--color-text-tertiary); font-size: 10px; transition: transform .2s; }
+.cmd-body { display: none; padding: 12px 14px 14px; border-top: 0.5px solid var(--color-border-tertiary); }
+.cmd-body.open { display: block; }
+.chevron.open { transform: rotate(90deg); }
+.syntax { font-family: var(--font-mono); font-size: 12px; background: var(--color-background-tertiary); padding: 7px 10px; border-radius: 6px; margin-bottom: 10px; color: var(--color-text-primary); white-space: pre-wrap; word-break: break-all; }
+.args { display: flex; flex-direction: column; gap: 5px; }
+.arg { display: flex; gap: 8px; font-size: 12px; }
+.arg-name { font-family: var(--font-mono); color: var(--color-text-info); min-width: 160px; flex-shrink: 0; }
+.arg-desc { color: var(--color-text-secondary); }
+.badge { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; font-weight: 500; }
+.req { background: var(--color-background-danger); color: var(--color-text-danger); }
+.opt { background: var(--color-background-info); color: var(--color-text-info); }
+.section-label { font-size: 11px; font-weight: 500; color: var(--color-text-tertiary); text-transform: uppercase; letter-spacing: .05em; margin: 10px 0 5px; }
+.filter-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.filter-btn { font-size: 11px; padding: 3px 10px; border-radius: 20px; border: 0.5px solid var(--color-border-secondary); background: var(--color-background-secondary); color: var(--color-text-secondary); cursor: pointer; }
+.filter-btn.active { background: var(--color-text-primary); color: var(--color-background-primary); border-color: transparent; }
+</style>
+<div class="wrap">
+<div class="filter-row" id="filters">
+  <button class="filter-btn active" onclick="filter(this,'all')">All</button>
+  <button class="filter-btn" onclick="filter(this,'setup')">Setup</button>
+  <button class="filter-btn" onclick="filter(this,'alias')">Aliases</button>
+  <button class="filter-btn" onclick="filter(this,'manage')">Manage</button>
+  <button class="filter-btn" onclick="filter(this,'run')">Run</button>
+  <button class="filter-btn" onclick="filter(this,'io')">Import/Export</button>
+</div>
+<div id="list"></div>
+</div>
+<script>
+const cmds = [
+  { name:"install", cat:"setup", desc:"One-time setup — creates ~/.shalias, adds bin dir to PATH",
+    syntax:"shalias install",
+    args:[] },
+  { name:"add", cat:"alias", desc:"Register a script, file, URL, or inline command as an alias",
+    syntax:"shalias add <script> [--alias NAME] [--type TYPE]\n         [--interpreter INTERP] [--inline]\n         [--cwd DIR] [--env KEY=VAL ...]\n         [--group GROUP] [--description TEXT]",
+    args:[
+      { name:"script", req:true, desc:"File path, URL, or shell command (use with --inline)" },
+      { name:"--alias, -a", req:false, desc:"Name for the alias (default: filename stem)" },
+      { name:"--type, -t", req:false, desc:"Override auto-detected type: run | open | url" },
+      { name:"--interpreter, -i", req:false, desc:"Override interpreter, e.g. python3, node" },
+      { name:"--inline", req:false, desc:"Treat first arg as a raw shell command string" },
+      { name:"--cwd", req:false, desc:"Working dir: 'script' | 'current' | /absolute/path" },
+      { name:"--env KEY=VAL", req:false, desc:"Bake env var into launcher (repeatable)" },
+      { name:"--group, -g", req:false, desc:"Assign alias to a group" },
+      { name:"--description, -d", req:false, desc:"Short description shown in list" },
+    ]},
+  { name:"chain", cat:"alias", desc:"Create an alias that runs other aliases in sequence",
+    syntax:"shalias chain <name> --run ALIAS [ALIAS ...]\n         [--group GROUP] [--description TEXT]",
+    args:[
+      { name:"name", req:true, desc:"Name for the new chain alias" },
+      { name:"--run", req:true, desc:"One or more alias names to run in order" },
+      { name:"--group, -g", req:false, desc:"Assign to a group" },
+      { name:"--description, -d", req:false, desc:"Short description" },
+    ]},
+  { name:"clone", cat:"alias", desc:"Duplicate an existing alias under a new name",
+    syntax:"shalias clone <source> <dest>",
+    args:[
+      { name:"source", req:true, desc:"Alias to copy" },
+      { name:"dest", req:true, desc:"New alias name" },
+    ]},
+  { name:"edit", cat:"manage", desc:"Modify an alias — interactive if no flags are given",
+    syntax:"shalias edit <alias> [--new-alias NAME]\n         [--script PATH] [--type TYPE]\n         [--interpreter INTERP] [--cwd DIR]\n         [--env KEY=VAL] [--env-remove KEY]\n         [--description TEXT] [--group GROUP]",
+    args:[
+      { name:"alias", req:true, desc:"Name of alias to edit" },
+      { name:"--new-alias", req:false, desc:"Rename the alias" },
+      { name:"--script, -s", req:false, desc:"New script or file path" },
+      { name:"--type, -t", req:false, desc:"New type: run | open | url | inline" },
+      { name:"--interpreter, -i", req:false, desc:"New interpreter" },
+      { name:"--cwd", req:false, desc:"New working directory" },
+      { name:"--env KEY=VAL", req:false, desc:"Add or update a baked env var (repeatable)" },
+      { name:"--env-remove KEY", req:false, desc:"Remove a baked env var by name (repeatable)" },
+      { name:"--description, -d", req:false, desc:"New description" },
+      { name:"--group, -g", req:false, desc:"New group" },
+    ]},
+  { name:"rename", cat:"manage", desc:"Rename an alias",
+    syntax:"shalias rename <old_alias> <new_alias>",
+    args:[
+      { name:"old_alias", req:true, desc:"Current alias name" },
+      { name:"new_alias", req:true, desc:"New alias name" },
+    ]},
+  { name:"remove", cat:"manage", desc:"Delete an alias permanently",
+    syntax:"shalias remove <alias>",
+    args:[{ name:"alias", req:true, desc:"Alias to delete" }]},
+  { name:"disable", cat:"manage", desc:"Temporarily disable an alias without removing it",
+    syntax:"shalias disable <alias>",
+    args:[{ name:"alias", req:true, desc:"Alias to disable" }]},
+  { name:"enable", cat:"manage", desc:"Re-enable a disabled alias",
+    syntax:"shalias enable <alias>",
+    args:[{ name:"alias", req:true, desc:"Alias to enable" }]},
+  { name:"freeze", cat:"manage", desc:"Lock an alias so it cannot be edited or removed",
+    syntax:"shalias freeze <alias>",
+    args:[{ name:"alias", req:true, desc:"Alias to lock" }]},
+  { name:"unfreeze", cat:"manage", desc:"Unlock a frozen alias",
+    syntax:"shalias unfreeze <alias>",
+    args:[{ name:"alias", req:true, desc:"Alias to unlock" }]},
+  { name:"list", cat:"manage", desc:"Show all registered aliases",
+    syntax:"shalias list [--group GROUP] [--sort recent|uses]\n         [--check] [--json]",
+    args:[
+      { name:"--group, -g", req:false, desc:"Filter to one group" },
+      { name:"--sort", req:false, desc:"Sort by: recent (last used) or uses (run count)" },
+      { name:"--check", req:false, desc:"Also verify that file targets still exist" },
+      { name:"--json", req:false, desc:"Output raw JSON instead of the table" },
+    ]},
+  { name:"search", cat:"manage", desc:"Search aliases by name, description, path, or group",
+    syntax:"shalias search <query>",
+    args:[{ name:"query", req:true, desc:"Keyword to search across all alias fields" }]},
+  { name:"which", cat:"manage", desc:"Show full details and launcher path for an alias",
+    syntax:"shalias which <alias>",
+    args:[{ name:"alias", req:true, desc:"Alias to inspect" }]},
+  { name:"run", cat:"run", desc:"Run one or more aliases by name",
+    syntax:"shalias run <alias> [alias ...] [--parallel]",
+    args:[
+      { name:"aliases", req:true, desc:"One or more alias names" },
+      { name:"--parallel", req:false, desc:"Run all listed aliases simultaneously" },
+    ]},
+  { name:"run-group", cat:"run", desc:"Run every alias in a group",
+    syntax:"shalias run-group <group>",
+    args:[{ name:"group", req:true, desc:"Group name to run" }]},
+  { name:"stats", cat:"manage", desc:"Show run-count stats for all aliases",
+    syntax:"shalias stats",
+    args:[]},
+  { name:"doctor", cat:"manage", desc:"Check for broken aliases; optionally auto-remove them",
+    syntax:"shalias doctor [--fix]",
+    args:[{ name:"--fix", req:false, desc:"Remove aliases whose target files no longer exist (prompts for confirmation)" }]},
+  { name:"export", cat:"io", desc:"Save all aliases to a JSON file",
+    syntax:"shalias export [output]",
+    args:[{ name:"output", req:false, desc:"Output path (default: shalias_backup.json)" }]},
+  { name:"import", cat:"io", desc:"Load aliases from a JSON file",
+    syntax:"shalias import <input> [--dry-run]",
+    args:[
+      { name:"input", req:true, desc:"Path to JSON file to import" },
+      { name:"--dry-run", req:false, desc:"Preview what would be imported without applying changes" },
+    ]},
+  { name:"completion", cat:"setup", desc:"Print a shell completion script",
+    syntax:"shalias completion <bash|zsh|fish>",
+    args:[{ name:"bash|zsh|fish", req:true, desc:"Shell to generate completions for" }]},
+  { name:"update", cat:"setup", desc:"Pull the latest version from GitHub",
+    syntax:"shalias update",
+    args:[]},
+  { name:"config", cat:"setup", desc:"Open config.json in your default editor",
+    syntax:"shalias config",
+    args:[]},
+  { name:"rename-tool", cat:"setup", desc:"Rename the CLI tool itself (e.g. shalias → mysh)",
+    syntax:"shalias rename-tool <new_name>",
+    args:[{ name:"new_name", req:true, desc:"New name for the tool binary" }]},
+  { name:"uninstall", cat:"setup", desc:"Remove from PATH and delete all launchers",
+    syntax:"shalias uninstall",
+    args:[]},
+  { name:"version", cat:"setup", desc:"Print version number and exit",
+    syntax:"shalias version",
+    args:[]},
+];
+
+let current = 'all';
+
+function filter(btn, cat) {
+  current = cat;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  render();
+}
+
+function render() {
+  const list = document.getElementById('list');
+  const visible = current === 'all' ? cmds : cmds.filter(c => c.cat === current);
+  list.innerHTML = visible.map((c,i) => `
+    <div class="cmd" data-cat="${c.cat}">
+      <div class="cmd-head" onclick="toggle(this)">
+        <span class="name">${c.name}</span>
+        <span class="desc">${c.desc}</span>
+        <span class="chevron">&#9654;</span>
+      </div>
+      <div class="cmd-body">
+        <div class="syntax">${c.syntax}</div>
+        ${c.args.length ? `
+          <div class="section-label">Arguments</div>
+          <div class="args">${c.args.map(a => `
+            <div class="arg">
+              <span class="arg-name">${a.name}<span class="badge ${a.req?'req':'opt'}">${a.req?'required':'optional'}</span></span>
+              <span class="arg-desc">${a.desc}</span>
+            </div>`).join('')}
+          </div>` : '<span style="font-size:12px;color:var(--color-text-tertiary)">No arguments.</span>'}
+      </div>
+    </div>`).join('');
+}
+
+function toggle(head) {
+  const body = head.nextElementSibling;
+  const chev = head.querySelector('.chevron');
+  const open = body.classList.toggle('open');
+  chev.classList.toggle('open', open);
+}
+
+render();
+</script>
