@@ -6,7 +6,7 @@ import platform
 from pathlib import Path
 
 # ── Version ───────────────────────────────────────────────────────────────────
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 
 # ── Platform ──────────────────────────────────────────────────────────────────
 IS_WINDOWS = platform.system() == "Windows"

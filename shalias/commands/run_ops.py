@@ -9,8 +9,8 @@ from pathlib import Path
 
 from ..colors import _g, _r, _y
 from ..config import backup_config, load_config, save_config
-from ..launcher import launcher_paths, remove_launcher
-from ..path_manager import activate_hint, path_is_active, path_is_persisted
+from ..launcher import launcher_paths, remove_launcher, write_launcher
+from ..path_manager import check_path
 
 
 def cmd_run(args):
@@ -54,23 +54,17 @@ def cmd_run(args):
             _run_one(alias)
 
 
-def check_path() -> None:
-    """
-    Warn if ~/.shalias/bin isn't on PATH. This is the number one reason a
-    freshly added alias comes back as 'not recognized' - the PATH entry is
-    written, but the shell that's already open never saw it.
-    """
-    if path_is_active():
-        return
-
+def _confirm_removal(aliases: list, yes: bool) -> bool:
+    """Deleting is the one thing --fix can't undo by itself, so ask first."""
     print()
-    if path_is_persisted():
-        print(_y("  PATH: shalias is on your PATH, but not in this terminal yet."))
-        print("  Open a new terminal, or paste this to fix the one you're in:")
-        print(f"      {activate_hint()}")
-    else:
-        print(_r("  PATH: shalias isn't on your PATH, so no alias will run."))
-        print("  Fix it with: shalias install")
+    print(_y(f"  These point at files that are gone: {', '.join(aliases)}"))
+    if yes:
+        return True
+    if not sys.stdin.isatty():
+        print("  Not removing them without a yes. Re-run with --fix --yes.")
+        return False
+    answer = input(f"  Remove {'it' if len(aliases) == 1 else 'them'}? [y/N] ")
+    return answer.strip().lower() in ("y", "yes")
 
 
 def cmd_doctor(args):
@@ -86,6 +80,7 @@ def cmd_doctor(args):
 
     ok_count = missing_count = warning_count = fixed_count = 0
     to_remove = []
+    changed   = False
 
     print("\n  Running diagnostics...\n")
     print(f"  {'ALIAS':<20} {'STATUS':<14} DETAIL")
@@ -96,10 +91,13 @@ def cmd_doctor(args):
         target   = info.get("target", "") if atype in ("url", "inline") else info.get("script", "")
         launcher, _ = launcher_paths(alias)
 
-        if not launcher.exists():
-            print(f"  {alias:<20} {_y('no launcher'):<22}  re-add, or run: shalias doctor --fix")
-            warning_count += 1
-            continue
+        if not launcher.exists() and info.get("enabled", True):
+            if not do_fix:
+                print(f"  {alias:<20} {_y('no launcher'):<22}  run: shalias doctor --fix")
+                warning_count += 1
+                continue
+            print(f"  {alias:<20} {_g('rebuilt'):<22}  launcher was missing")
+            fixed_count += 1
 
         if atype in ("url", "inline", "chain"):
             detail = target[:50] if target else str(info.get("chain", []))
@@ -116,10 +114,19 @@ def cmd_doctor(args):
             missing_count += 1
             if do_fix:
                 to_remove.append(alias)
-                print(f"  {alias:<20} {_r('removed'):<22}  {target}")
+            print(f"  {alias:<20} {_r('missing'):<22}  {target}")
+            continue
+
+        if atype == "run" and Path(target).is_dir():
+            if do_fix:
+                info["type"] = "open"
+                info.pop("interpreter", None)
+                changed = True
+                print(f"  {alias:<20} {_g('now opens'):<22}  {target}")
                 fixed_count += 1
             else:
-                print(f"  {alias:<20} {_r('missing'):<22}  {target}")
+                print(f"  {alias:<20} {_y('folder'):<22}  set to run, but it's a folder; --fix makes it open")
+                warning_count += 1
             continue
 
         if atype == "run":
@@ -132,12 +139,22 @@ def cmd_doctor(args):
         print(f"  {alias:<20} {_g('ok'):<22}  {target}")
         ok_count += 1
 
-    if do_fix and to_remove:
+    if to_remove and not _confirm_removal(to_remove, getattr(args, "yes", False)):
+        to_remove = []
+    fixed_count += len(to_remove)
+
+    if do_fix and (to_remove or changed):
         backup_config()
         for alias in to_remove:
             remove_launcher(alias)
             del cfg["aliases"][alias]
         save_config(cfg)
+    if do_fix:
+        # Rewriting every live launcher also adds anything an older version
+        # didn't create, like the Git Bash shims on Windows.
+        for alias, info in cfg["aliases"].items():
+            if info.get("enabled", True):
+                write_launcher(alias, info)
 
     total = len(aliases)
     print()

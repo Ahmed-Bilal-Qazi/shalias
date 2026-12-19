@@ -13,12 +13,13 @@ never leaves a partial file.
 import json
 import os
 import shutil
+import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
 
 from .constants import BACKUP_DIR, CONFIG_FILE, SHALIAS_DIR
-from .colors import _y
+from .colors import _r, _y
 
 
 # ── Load ──────────────────────────────────────────────────────────────────────
@@ -28,16 +29,47 @@ def load_config() -> dict:
     if not CONFIG_FILE.exists():
         return _blank()
     try:
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        data.setdefault("aliases", {})
-        data.setdefault("groups",  {})
-        data.setdefault("meta",    {})
+        data = _read(CONFIG_FILE)
+    except (ValueError, OSError):
+        data = _recover()
+    data.setdefault("aliases", {})
+    data.setdefault("groups",  {})
+    data.setdefault("meta",    {})
+    for entry in data["aliases"].values():
+        # 3.x counted runs; 4.0 dropped that (it cost a Python start per run).
+        entry.pop("use_count", None)
+        entry.pop("last_used", None)
+    return data
+
+
+def _read(path: Path) -> dict:
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict) or not isinstance(data.get("aliases", {}), dict):
+        raise ValueError("not a shalias config")
+    return data
+
+
+def _recover() -> dict:
+    """
+    config.json is unreadable. Returning an empty config here would let the
+    next save overwrite every alias, so restore the newest good backup or stop.
+    """
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    kept = CONFIG_FILE.with_name(f"config.broken_{ts}.json")
+    for backup in sorted(BACKUP_DIR.glob("config_*.json"), reverse=True):
+        try:
+            data = _read(backup)
+        except (ValueError, OSError):
+            continue
+        shutil.copy2(CONFIG_FILE, kept)
+        shutil.copy2(backup, CONFIG_FILE)
+        print(_y(f"  config.json was damaged - restored {backup.name}."))
+        print(_y(f"  The damaged file is kept as {kept.name}."))
         return data
-    except (json.JSONDecodeError, IOError):
-        print(_y("  config.json looks corrupted - starting fresh."))
-        print(_y("  Your backups are in ~/.shalias/backups/ if you need them."))
-        return _blank()
+    print(_r(f"  {CONFIG_FILE} is damaged and there's no backup to restore."))
+    print("  Fix or delete that file, then run shalias again.")
+    sys.exit(1)
 
 
 def _blank() -> dict:

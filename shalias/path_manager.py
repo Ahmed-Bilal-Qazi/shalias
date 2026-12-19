@@ -6,6 +6,7 @@ On Unix it patches the relevant shell rc files.
 """
 import os
 import subprocess
+from pathlib import Path
 
 from .constants import BIN_DIR, HOME, IS_WINDOWS
 from .colors import _g, _r, _y
@@ -37,8 +38,27 @@ def path_is_persisted() -> bool:
 def activate_hint() -> str:
     """The one-liner that puts BIN_DIR on PATH for the shell you're in now."""
     if IS_WINDOWS:
-        return f'$env:Path += ";{BIN_DIR}"'
+        return (f'PowerShell:  $env:Path += ";{BIN_DIR}"\n'
+                f'cmd:         set "PATH=%PATH%;{BIN_DIR}"')
     return f'export PATH="$PATH:{BIN_DIR}"'
+
+
+def check_path() -> None:
+    """
+    Make sure ~/.shalias/bin is on PATH, adding it if it never was, and say
+    so when the terminal that's open now can't see it yet. A missing PATH
+    entry is the number one reason an alias comes back as 'not recognized'.
+    """
+    if path_is_active():
+        return
+
+    print()
+    if not path_is_persisted():
+        add_to_path()
+    print(_y("  PATH: your aliases are on PATH, but this terminal started before that."))
+    print("  Open a new terminal, or paste this to fix the one you're in:")
+    for hint in activate_hint().splitlines():
+        print(f"      {hint}")
 
 
 def add_to_path() -> None:
@@ -128,13 +148,20 @@ def _win_remove(entry: str) -> None:
 def _unix_add() -> None:
     line   = f'export PATH="{BIN_DIR}:$PATH"  # shalias'
     marker = str(BIN_DIR)
-    configs = shell_configs() or [HOME / ".bashrc"]
+    configs = shell_configs()
+    # Always cover the shell you actually use, even if its rc file doesn't exist
+    # yet - a new Mac runs zsh with no ~/.zshrc.
+    own = {"zsh": ".zshrc", "bash": ".bashrc"}.get(Path(os.environ.get("SHELL", "bash")).name, ".bashrc")
+    if HOME / own not in configs:
+        configs.append(HOME / own)
     for rc in configs:
         try:
             content = rc.read_text(encoding="utf-8") if rc.exists() else ""
             if marker not in content:
+                # fish has its own syntax; `export PATH=a:$PATH` mangles its list PATH.
+                entry = f"fish_add_path {marker}  # shalias" if rc.suffix == ".fish" else line
                 with open(rc, "a", encoding="utf-8") as f:
-                    f.write(f"\n{line}\n")
+                    f.write(f"\n{entry}\n")
                 print(_g(f"  PATH entry added to {rc}"))
             else:
                 print(_g(f"  Already in PATH ({rc})"))

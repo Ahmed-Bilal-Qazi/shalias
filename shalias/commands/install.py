@@ -32,9 +32,10 @@ def cmd_install(args):
         launcher = write_launcher("shalias", entry)
         print(_g(f"  Launcher : {launcher}"))
         print(_g(f"  Points to: {self_path}"))
-        add_to_path()
     else:
-        print(_g("  Installed via pip - shalias is already on your PATH."))
+        print(_g("  Installed via pip - the shalias command is already on your PATH."))
+    # Aliases live in BIN_DIR, which pip knows nothing about, so it always needs adding.
+    add_to_path()
 
     if not CONFIG_FILE.exists():
         save_config({"aliases": {}, "groups": {}, "meta": {}})

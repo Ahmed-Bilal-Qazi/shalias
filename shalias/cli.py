@@ -120,7 +120,9 @@ def build_parser() -> argparse.ArgumentParser:
     # doctor
     doc = sub.add_parser("doctor")
     doc.add_argument("--fix", action="store_true",
-                     help="Auto-remove aliases pointing to missing files")
+                     help="Remove aliases whose files are gone, and rebuild launchers")
+    doc.add_argument("--yes", "-y", action="store_true",
+                     help="With --fix, remove dead aliases without asking")
 
     # edit
     ed = sub.add_parser("edit")

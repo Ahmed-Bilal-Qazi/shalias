@@ -18,7 +18,7 @@ def _ns(**kw):
         alias=None, script=None, type=None, interpreter=None,
         inline=False, cwd=None, env=None, group=None, description=None,
         format="table", json=False, sort=None, check=False, pattern=None,
-        aliases=[], parallel=False, fix=False, dry_run=False, chain=None,
+        aliases=[], parallel=False, fix=False, dry_run=False, chain=None, yes=False,
     )
     defaults.update(kw)
     return types.SimpleNamespace(**defaults)
@@ -61,7 +61,8 @@ class _EnvMixin:
                  patch("shalias.config.SHALIAS_DIR",       self.td), \
                  patch("shalias.config.BACKUP_DIR",        self.backup_dir), \
                  patch("shalias.launcher.BIN_DIR",         self.bin_dir), \
-                 patch("shalias.constants.BIN_DIR",        self.bin_dir):
+                 patch("shalias.constants.BIN_DIR",        self.bin_dir), \
+                 patch("shalias.path_manager.add_to_path"):   # never touch the real PATH
                 yield
         return _ctx()
 
@@ -365,6 +366,95 @@ class TestExportImport(_EnvMixin, unittest.TestCase):
         from shalias.commands.io_ops import cmd_import
         cmd_import(types.SimpleNamespace(input=str(backup), dry_run=True))
         self.assertNotIn("drytest", self.load()["aliases"])
+
+
+# ── folders and doctor ────────────────────────────────────────────────────────
+
+class TestFoldersAndDoctor(_EnvMixin, unittest.TestCase):
+
+    def _doctor(self, fix):
+        from shalias.commands.run_ops import cmd_doctor
+        with patch("sys.stdout", new_callable=io.StringIO):
+            cmd_doctor(_ns(fix=fix))
+
+    def test_add_folder_becomes_open(self):
+        from shalias.commands.alias_ops import cmd_add
+        folder = self.td / "proj"
+        folder.mkdir()
+        cmd_add(_ns(script=str(folder), alias="proj"))
+        entry = self.load()["aliases"]["proj"]
+        self.assertEqual(entry["type"], "open")
+        self.assertNotIn("interpreter", entry)
+
+    def test_add_folder_with_type_run_exits(self):
+        from shalias.commands.alias_ops import cmd_add
+        folder = self.td / "proj"
+        folder.mkdir()
+        with patch("sys.stdout", new_callable=io.StringIO), \
+             self.assertRaises(SystemExit):
+            cmd_add(_ns(script=str(folder), alias="proj", type="run"))
+
+    def test_doctor_fix_turns_run_folder_into_open(self):
+        folder = self.td / "proj"
+        folder.mkdir()
+        cfg = self.load()
+        cfg["aliases"]["proj"] = {"type": "run", "script": str(folder),
+                                  "interpreter": "python", "env": {}, "cwd": ""}
+        self.save(cfg)
+        self._doctor(fix=False)
+        self.assertEqual(self.load()["aliases"]["proj"]["type"], "run")
+        self._doctor(fix=True)
+        self.assertEqual(self.load()["aliases"]["proj"]["type"], "open")
+
+    def test_doctor_fix_rebuilds_missing_launcher(self):
+        from shalias.launcher import launcher_paths
+        script = self._make_script("a.py")
+        cfg = self.load()
+        cfg["aliases"]["a"] = {"type": "run", "script": str(script),
+                               "interpreter": "python", "env": {}, "cwd": ""}
+        self.save(cfg)
+        live, _ = launcher_paths("a")
+        self.assertFalse(live.exists())
+        self._doctor(fix=True)
+        self.assertTrue(live.exists())
+
+    def _seed_dead(self):
+        cfg = self.load()
+        cfg["aliases"]["gone"] = {"type": "run", "script": str(self.td / "nope.py"),
+                                  "interpreter": "python", "env": {}, "cwd": ""}
+        self.save(cfg)
+
+    def test_doctor_fix_asks_before_removing(self):
+        from shalias.commands.run_ops import cmd_doctor
+        self._seed_dead()
+        with patch("sys.stdin.isatty", return_value=True), \
+             patch("builtins.input", return_value="n"), \
+             patch("sys.stdout", new_callable=io.StringIO):
+            cmd_doctor(_ns(fix=True))
+        self.assertIn("gone", self.load()["aliases"])
+
+    def test_doctor_fix_without_a_terminal_needs_yes(self):
+        self._seed_dead()
+        with patch("sys.stdin.isatty", return_value=False):
+            self._doctor(fix=True)
+        self.assertIn("gone", self.load()["aliases"])
+
+    def test_doctor_fix_yes_removes(self):
+        from shalias.commands.run_ops import cmd_doctor
+        self._seed_dead()
+        with patch("sys.stdout", new_callable=io.StringIO):
+            cmd_doctor(_ns(fix=True, yes=True))
+        self.assertNotIn("gone", self.load()["aliases"])
+
+    def test_doctor_fix_leaves_disabled_alias_off(self):
+        from shalias.launcher import launcher_paths
+        script = self._make_script("a.py")
+        cfg = self.load()
+        cfg["aliases"]["a"] = {"type": "run", "script": str(script), "enabled": False,
+                               "interpreter": "python", "env": {}, "cwd": ""}
+        self.save(cfg)
+        self._doctor(fix=True)
+        self.assertFalse(launcher_paths("a")[0].exists())
 
 
 if __name__ == "__main__":

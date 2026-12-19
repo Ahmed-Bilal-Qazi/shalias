@@ -48,25 +48,89 @@ class TestPathChecks(unittest.TestCase):
 class TestDoctorPathAdvice(unittest.TestCase):
 
     def test_says_nothing_when_the_path_is_fine(self):
-        from shalias.commands import run_ops
-        with patch("shalias.commands.run_ops.path_is_active", return_value=True):
+        from shalias import path_manager as run_ops
+        with patch("shalias.path_manager.path_is_active", return_value=True):
             self.assertEqual(_capture(run_ops.check_path), "")
 
-    def test_tells_you_to_install_when_the_path_was_never_set(self):
-        from shalias.commands import run_ops
-        with patch("shalias.commands.run_ops.path_is_active",    return_value=False), \
-             patch("shalias.commands.run_ops.path_is_persisted", return_value=False):
+    def test_adds_the_path_entry_when_it_was_never_set(self):
+        from shalias import path_manager as run_ops
+        with patch("shalias.path_manager.path_is_active",    return_value=False), \
+             patch("shalias.path_manager.path_is_persisted", return_value=False), \
+             patch("shalias.path_manager.add_to_path") as add:
             out = _capture(run_ops.check_path)
-        self.assertIn("shalias install", out)
+        add.assert_called_once()
+        self.assertIn("new terminal", out)
 
     def test_hands_you_the_one_liner_when_the_shell_is_just_stale(self):
-        from shalias.commands import run_ops
+        from shalias import path_manager as run_ops
         from shalias.path_manager import activate_hint
-        with patch("shalias.commands.run_ops.path_is_active",    return_value=False), \
-             patch("shalias.commands.run_ops.path_is_persisted", return_value=True):
+        with patch("shalias.path_manager.path_is_active",    return_value=False), \
+             patch("shalias.path_manager.path_is_persisted", return_value=True), \
+             patch("shalias.path_manager.add_to_path") as add:
             out = _capture(run_ops.check_path)
-        self.assertIn(activate_hint(), out)
+        add.assert_not_called()
+        for line in activate_hint().splitlines():
+            self.assertIn(line, out)
         self.assertNotIn("shalias install", out)
+
+
+
+class TestInstallPutsBinOnPath(unittest.TestCase):
+
+    def test_pip_install_still_adds_the_alias_folder(self):
+        # A pip install puts `shalias` on PATH, but not ~/.shalias/bin where
+        # the aliases live - that was why fresh machines couldn't run any.
+        import tempfile
+        from shalias.commands import install
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            with patch.object(install, "SHALIAS_DIR", td), \
+                 patch.object(install, "BIN_DIR",     td / "bin"), \
+                 patch.object(install, "BACKUP_DIR",  td / "backups"), \
+                 patch.object(install, "CONFIG_FILE", td / "config.json"), \
+                 patch("shalias.config.SHALIAS_DIR",  td), \
+                 patch("shalias.config.CONFIG_FILE",  td / "config.json"), \
+                 patch.object(install, "add_to_path") as add, \
+                 patch.object(sys, "argv", [str(td / "shalias.exe")]):
+                _capture(install.cmd_install, None)
+        add.assert_called_once()
+
+
+class TestUnixRcFiles(unittest.TestCase):
+
+    def _add(self, shell, make=()):
+        import tempfile
+        from shalias import path_manager
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        home = Path(td.name)
+        for rc in make:
+            (home / rc).parent.mkdir(parents=True, exist_ok=True)
+            (home / rc).write_text("")
+        with patch.object(path_manager, "HOME", home), \
+             patch.object(path_manager, "BIN_DIR", home / ".shalias" / "bin"), \
+             patch.dict(os.environ, {"SHELL": shell}):
+            _capture(path_manager._unix_add)
+        return home
+
+    def test_zsh_gets_a_zshrc_even_if_there_was_none(self):
+        home = self._add("/bin/zsh")
+        self.assertIn(".shalias", (home / ".zshrc").read_text())
+
+    def test_fish_gets_fish_syntax(self):
+        home = self._add("/usr/bin/fish", make=[".config/fish/config.fish"])
+        fish = (home / ".config/fish/config.fish").read_text()
+        self.assertIn("fish_add_path", fish)
+        self.assertNotIn("export", fish)
+
+    def test_running_twice_adds_one_line(self):
+        home = self._add("/bin/bash", make=[".bashrc"])
+        from shalias import path_manager
+        with patch.object(path_manager, "HOME", home), \
+             patch.object(path_manager, "BIN_DIR", home / ".shalias" / "bin"), \
+             patch.dict(os.environ, {"SHELL": "/bin/bash"}):
+            _capture(path_manager._unix_add)
+        self.assertEqual((home / ".bashrc").read_text().count(".shalias"), 1)
 
 
 if __name__ == "__main__":

@@ -49,8 +49,8 @@ class TestLauncher(unittest.TestCase):
                  "env": {"PORT": "8080", "DEBUG": "true"}, "cwd": ""}
         launcher = self._write("srv", entry)
         content = launcher.read_text()
-        self.assertIn('export PORT="8080"',  content)
-        self.assertIn('export DEBUG="true"', content)
+        self.assertIn("export PORT='8080'",  content)
+        self.assertIn("export DEBUG='true'", content)
 
     @unittest.skipUnless(UNIX, "Unix only")
     def test_inline_launcher(self):
@@ -136,7 +136,7 @@ class TestWindowsLauncher(unittest.TestCase):
                  "interpreter": "python",
                  "env": {"PORT": "8080"}, "cwd": ""}
         content = self._write("srv", entry).read_text()
-        self.assertIn("set PORT=8080", content)
+        self.assertIn('set "PORT=8080"', content)
 
     @unittest.skipUnless(WINDOWS, "Windows only")
     def test_bat_cwd_uses_cd_slash_d(self):
@@ -183,6 +183,57 @@ class TestWindowsLauncher(unittest.TestCase):
                  "interpreter": "python", "env": {}, "cwd": ""}
         content = self._write("x", entry).read_text()
         self.assertNotIn("_track", content)
+
+
+    @unittest.skipUnless(WINDOWS, "Windows only")
+    def test_windows_writes_bash_shim_beside_bat(self):
+        entry = {"type": "inline", "target": "echo hi", "env": {}, "cwd": ""}
+        bat = self._write("gst", entry)
+        shim = self.bin / "gst"
+        self.assertEqual(bat.name, "gst.bat")
+        self.assertTrue(shim.exists())
+        self.assertIn(b'cygpath -w', shim.read_bytes())
+        self.assertIn(b'wslpath -w', shim.read_bytes())
+        self.assertNotIn(b"\r\n", shim.read_bytes())  # bash chokes on CRLF
+
+    @unittest.skipUnless(WINDOWS, "Windows only")
+    def test_windows_disable_parks_the_shim_too(self):
+        entry = {"type": "inline", "target": "echo hi", "env": {}, "cwd": ""}
+        self._write("gst", entry)
+        with patch("shalias.launcher.BIN_DIR", self.bin):
+            from shalias.launcher import set_enabled, remove_launcher
+            set_enabled("gst", False)
+            self.assertFalse((self.bin / "gst").exists())
+            self.assertTrue((self.bin / "gst.disabled").exists())
+            set_enabled("gst", True)
+            self.assertTrue((self.bin / "gst").exists())
+            remove_launcher("gst")
+        self.assertEqual(list(self.bin.iterdir()), [])
+
+
+    # Run the launcher for real: escaping bugs only show up when the shell reads it.
+
+    def _run_awkward(self, dirname):
+        import subprocess
+        folder = Path(self._td.name) / dirname
+        folder.mkdir()
+        script = folder / "echo_args.py"
+        script.write_text("import sys; print('ok', *sys.argv[1:])")
+        entry = {"type": "run", "script": str(script), "interpreter": sys.executable,
+                 "env": {"ODD": "a&b %X% $Y 'q'"}, "cwd": "script"}
+        launcher = self._write("odd", entry)
+        cmd = ["cmd", "/c", str(launcher), "one"] if WINDOWS else [str(launcher), "one"]
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.strip(), "ok one")
+
+    @unittest.skipUnless(WINDOWS, "Windows only")
+    def test_windows_launcher_survives_awkward_paths(self):
+        self._run_awkward("a & b 100% (x)")
+
+    @unittest.skipUnless(UNIX, "Unix only")
+    def test_unix_launcher_survives_awkward_paths(self):
+        self._run_awkward("a b $HOME it's `x`")
 
 
 if __name__ == "__main__":

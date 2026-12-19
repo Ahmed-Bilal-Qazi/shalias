@@ -7,6 +7,7 @@ from ..colors import _g, _r, _y
 from ..config import backup_config, load_config, save_config
 from ..constants import ALIAS_TYPES
 from ..launcher import remove_launcher, write_launcher
+from ..path_manager import check_path
 from ..utils import (
     check_alias_free,
     detect_interpreter,
@@ -55,6 +56,7 @@ def cmd_add(args):
         save_config(cfg)
         launcher = write_launcher(name, entry)
         print_alias_summary(name, entry, launcher)
+        check_path()
         return
 
     if not getattr(args, "script", None):
@@ -83,6 +85,7 @@ def cmd_add(args):
         save_config(cfg)
         launcher = write_launcher(alias, entry)
         print_alias_summary(alias, entry, launcher)
+        check_path()
         return
 
     # ── auto-detect type ──────────────────────────────────────────────────────
@@ -120,6 +123,7 @@ def cmd_add(args):
         save_config(cfg)
         launcher = write_launcher(alias, entry)
         print_alias_summary(alias, entry, launcher)
+        check_path()
         return
 
     # ── file-based (run / open) ───────────────────────────────────────────────
@@ -131,6 +135,13 @@ def cmd_add(args):
         elif not Path(raw).suffix:
             print("  If this is a shell command, use --inline instead.")
         sys.exit(1)
+
+    if script.is_dir():
+        if atype == "run" and getattr(args, "type", None):
+            print(_r(f"  {script} is a folder, so there's nothing to run."))
+            print("  Leave out --type and the folder will open instead.")
+            sys.exit(1)
+        atype = "open"
 
     alias = args.alias or script.stem
     check_alias_free(alias, cfg)
@@ -154,6 +165,7 @@ def cmd_add(args):
     save_config(cfg)
     launcher = write_launcher(alias, entry)
     print_alias_summary(alias, entry, launcher)
+    check_path()
 
 
 def cmd_remove(args):
