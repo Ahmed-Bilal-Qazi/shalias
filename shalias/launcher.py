@@ -94,13 +94,13 @@ def _write_bash_shim(alias: str) -> None:
     # Git Bash/MSYS2 have cygpath and need //c (a bare /c gets rewritten as a
     # path); WSL has wslpath and takes /c as-is.
     path = BIN_DIR / alias
-    path.write_text(
-        "#!/bin/sh\n"
-        "if command -v cygpath >/dev/null 2>&1; then\n"
-        '    exec cmd.exe //c "$(cygpath -w "$0").bat" "$@"\n'
-        "fi\n"
-        'exec cmd.exe /c "$(wslpath -w "$0").bat" "$@"\n',
-        encoding="utf-8", newline="\n",
+    # Bytes, not text: on Windows text mode would write CRLF, which bash rejects.
+    path.write_bytes(
+        b"#!/bin/sh\n"
+        b"if command -v cygpath >/dev/null 2>&1; then\n"
+        b'    exec cmd.exe //c "$(cygpath -w "$0").bat" "$@"\n'
+        b"fi\n"
+        b'exec cmd.exe /c "$(wslpath -w "$0").bat" "$@"\n'
     )
 
 
