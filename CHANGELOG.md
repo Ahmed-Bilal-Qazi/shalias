@@ -37,8 +37,8 @@ Aliases now work on a fresh machine, in every Windows shell, without
 
 ### Internal
 - New end-to-end CI job: on Windows, Ubuntu and macOS it adds aliases with the
-  real CLI and runs them by name from fresh cmd, PowerShell, Git Bash, bash and
-  zsh shells.
+  real CLI and runs them by name from fresh cmd, PowerShell, Git Bash and bash
+  shells.
 
 ## [4.0.0] - 2026-07-29
 
